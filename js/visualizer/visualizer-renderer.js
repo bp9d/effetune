@@ -4,13 +4,14 @@ import { createLayer, drawBackplates, paletteGradient, VisualizerEffects, applyE
 import { drawStyledText } from './visualizer-text.js';
 import { lyricsForItem, lyricsFrame, lyricsOpacity, drawLyrics } from './visualizer-lyrics.js';
 import { counterFrame, animateCounterFrame, drawCounter } from './visualizer-counter.js';
+import { drawCapo } from './visualizer-capo.js';
 import { createAnalyzerDisplay } from './visualizer-analyzer-display.js';
 import { TYPES_3D } from './visualizer-3d-types.js';
 import { Display3D } from './visualizer-3d-display.js';
 import { GlStage } from './visualizer-gl.js';
 import { MidiMixerDisplay } from './visualizer-midi-mixer.js';
 import { MidiEventListDisplay } from './visualizer-midi-event-list.js';
-import { REFERENCE_WIDTH, COUNTER_DIGIT_FONTS, META_TEXT_TYPES, VISUAL_TYPES } from './visualizer-model.js';
+import { REFERENCE_WIDTH, COUNTER_DIGIT_FONTS, META_TEXT_TYPES, VISUAL_TYPES, layoutCapo, withCapo } from './visualizer-model.js';
 import { VisualizerHDROutput } from './visualizer-hdr.js';
 import { drawPlaybackControl, playbackControlContains } from './visualizer-playback-control.js';
 import { drawSeekBar } from './visualizer-seek-bar.js';
@@ -215,6 +216,7 @@ export class VisualizerRenderer {
         }
         const imageUrls = new Set([layout.background.image, artworkUrl]);
         for (const url of this.images.keys()) if (!imageUrls.has(url)) this.images.delete(url);
+        const capo = layoutCapo(layout);
         for (const item of [background, ...layout.items]) {
             if (['playback-control', 'seek-bar'].includes(item.type) && playback.available === false && !editing) continue;
             const artwork = item.type === 'artwork' || (item.type === 'video' && !video && item.style.artworkFallback);
@@ -265,7 +267,8 @@ export class VisualizerRenderer {
             // per-frame signature, including the artwork metadata of other items.
             const signature = JSON.stringify([item.type, item.rect, item.channel,
                 item.palette, item.style, item.effects, item.color, item.flipX, item.flipY, text, editing,
-                ['counter', 'playback-control', 'seek-bar'].includes(item.type) ? item.params : null,
+                ['counter', 'playback-control', 'seek-bar', 'capo'].includes(item.type) ? item.params : null,
+                item.type === 'capo' && playback.focusedId === item.id,
                 ['playback-control', 'seek-bar'].includes(item.type) ? playback : null]);
             let changed = state.signature !== signature || state.frame !== frame || state.image !== image || state.videoTime !== videoTime ||
                 state.mix !== mix || state.fade !== fade || Boolean(item.palette?.mode === 'gradient' && item.palette.motion.mode !== 'none');
@@ -274,8 +277,8 @@ export class VisualizerRenderer {
                     : item.type === 'midi' ? new MidiMixerDisplay(state.canvas, sources)
                     : item.type === 'midi-event-list' ? new MidiEventListDisplay(state.canvas, sources)
                     : createAnalyzerDisplay(item, state.canvas, sources, this.getStage);
-                const rendered = state.display?.draw(item, time, width / graphScale, layout.background.themeColors, stageScale,
-                    { quality: this.quality, motionHeld: item.id === this.heldViewItemId });
+                const rendered = state.display?.draw(withCapo(item, capo), time, width / graphScale, layout.background.themeColors, stageScale,
+                    { quality: this.quality, motionHeld: item.id === this.heldViewItemId, capo });
                 changed = state.signature !== signature || state.image !== image || rendered !== false;
                 state.signature = signature; state.frame = frame; state.image = image;
             } else if (changed) {
@@ -329,7 +332,7 @@ export class VisualizerRenderer {
                 const paddingX = output.paddingX || 0, paddingY = output.paddingY || 0;
                 const bounds = output.bounds || { x: -width / 2 - paddingX, y: -height / 2 - paddingY,
                     w: width + paddingX * 2, h: height + paddingY * 2 };
-                if (state.lyricsMeasurements?.hits?.length || state.counterBounds || state.playbackBounds || state.seekBounds) {
+                if (state.lyricsMeasurements?.hits?.length || state.counterBounds || state.playbackBounds || state.seekBounds || state.capoButton) {
                     // Retain the actual source-to-stage geometry, including effects and flips.
                     const originX = fades.length ? item.rect.x * stage.width : 0;
                     const originY = fades.length ? item.rect.y * stage.height : 0;
@@ -448,9 +451,13 @@ export class VisualizerRenderer {
     playbackItemAt(layout, x, y) {
         if (this.hitRenderer) return this.hitRenderer.playbackItemAt(layout, x, y);
         for (const item of layout.items.toReversed()) {
-            if (item.type !== 'playback-control' && item.type !== 'seek-bar') continue;
+            if (!['playback-control', 'seek-bar', 'capo'].includes(item.type)) continue;
             const state = this.layers.get(item.id), point = this.hitPoint(state, item, x, y);
             if (!point) continue;
+            if (state.capoButton) {
+                const step = point.x <= state.capoButton ? -1 : point.x >= state.canvas.width - state.capoButton ? 1 : 0;
+                if (step) return { id: item.id, action: 'capo', step };
+            }
             if (state.playbackBounds && playbackControlContains(state.playbackBounds, point)) {
                 return { id: item.id, action: item.params.action };
             }
@@ -481,6 +488,9 @@ export class VisualizerRenderer {
         } else if (item.type === 'playback-control') {
             state.playbackBounds = drawPlaybackControl(ctx, item, w, h, this.canvas.width / REFERENCE_WIDTH,
                 item.palette.mode === 'solid' ? item.palette.color : paletteGradient(ctx, item.palette, w, time, false, h), { ...playback, editing });
+        } else if (item.type === 'capo') {
+            state.capoButton = drawCapo(ctx, item, w, h, this.canvas.width / REFERENCE_WIDTH,
+                item.palette.mode === 'solid' ? item.palette.color : paletteGradient(ctx, item.palette, w, time, false, h), playback.focusedId === item.id);
         } else if (item.type === 'counter') {
             if (item.palette.mode === 'gradient') state.counterPaintLayer ||= createLayer(w, h);
             state.counterBounds = drawCounter(ctx, item, counterDisplay, w, h, this.canvas.width / REFERENCE_WIDTH,

@@ -539,7 +539,7 @@ class AnalyzerDisplay {
         }
     }
 
-    draw(item, time, cssWidth, themeColors, textScale = this.plugin.canvas.width / (item.rect.w * REFERENCE_WIDTH)) {
+    draw(item, time, cssWidth, themeColors, textScale = this.plugin.canvas.width / (item.rect.w * REFERENCE_WIDTH), { capo = null } = {}) {
         this.textScale = textScale;
         this.flipX = item.flipX;
         this.flipY = item.flipY;
@@ -558,6 +558,7 @@ class AnalyzerDisplay {
             this.plugin.volumeHistoryDirty = true;
         }
         const options = this.plugin.displayOptions;
+        options.capo = capo;
         options.orientChordText = this.flipX || this.flipY ? orientChordText : null;
         this.state.sync(item, () => this.update(item, time, cssWidth));
         this.spatialPalette = usesSpatialGradient(item) ? item.palette : null;

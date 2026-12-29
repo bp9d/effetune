@@ -1,5 +1,5 @@
 import { getSettingsStorage } from '../settings-storage.js';
-import { createDefaultLayout, normalizeLayout, layoutsEqual, encodeLayoutShare, decodeLayoutShare, layoutShareParam } from './visualizer-model.js';
+import { createDefaultLayout, normalizeLayout, layoutsEqual, encodeLayoutShare, decodeLayoutShare, layoutShareParam, MAX_CAPO } from './visualizer-model.js';
 import { createShareUrl } from '../utils/pipeline-state-codec.js';
 import { copyTextToClipboard, readTextFromClipboard } from '../utils/clipboard-utils.js';
 import { VisualizerPresetStore } from './visualizer-preset-store.js';
@@ -504,11 +504,12 @@ export class VisualizerView {
         return target.playbackManager.runPlaybackCommand(command);
     }
     playbackItemAt(event, owner = this) {
-        if (this.editor.open || !this.playback().available || event.target?.closest?.('button, input')) return null;
+        if (this.editor.open || event.target?.closest?.('button, input')) return null;
         const rect = owner.canvas.getBoundingClientRect();
         if (!rect.width || !rect.height) return null;
-        return owner.renderer.playbackItemAt?.(this.layout,
+        const hit = owner.renderer.playbackItemAt?.(this.layout,
             (event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height) ?? null;
+        return hit?.action === 'capo' || this.playback().available ? hit : null;
     }
     playbackControlAt(event, owner = this) {
         const hit = this.playbackItemAt(event, owner);
@@ -548,8 +549,17 @@ export class VisualizerView {
         // Consume disabled controls too, so a control cannot seek lyrics or reset a counter behind it.
         if (!event.defaultPrevented && start?.id === hit.id && !start.editing && !start.moved &&
             Math.hypot(event.clientX - start.x, event.clientY - start.y) <= 5) {
-            void this.runPlaybackAction(hit.action);
+            if (hit.action === 'capo') this.setCapo(hit.id, this.layout.items.find(item => item.id === hit.id).params.position + hit.step);
+            else void this.runPlaybackAction(hit.action);
         }
+        return true;
+    }
+    setCapo(id, value) {
+        const item = this.layout.items.find(item => item.id === id && item.type === 'capo');
+        const position = Math.max(0, Math.min(MAX_CAPO, value));
+        if (this.editor.open || !item || item.params.position === position) return false;
+        item.params.position = position;
+        this.changed();
         return true;
     }
     seekBarAt(event, owner = this) {
@@ -612,14 +622,16 @@ export class VisualizerView {
     }
     syncPlaybackControls(owner = this, playback = this.playback(undefined, owner), active = true) {
         if (!owner.playbackControls) return;
-        const shown = playback.available && !this.editor.open && active;
-        if (!shown) {
+        const presented = !this.editor.open && active;
+        // A capo belongs to the layout, so it stays adjustable with nothing to play.
+        const items = presented ? this.layout.items.filter(item => item.type === 'capo' ||
+            (playback.available && (item.type === 'playback-control' || item.type === 'seek-bar'))) : [];
+        if (!items.length) {
             owner.playbackFocusedId = null;
             owner.playbackHoveredId = null;
             this.clearPlaybackPointer(owner);
             this.cancelSeekPointer(owner);
         }
-        const items = shown ? this.layout.items.filter(item => item.type === 'playback-control' || item.type === 'seek-bar') : [];
         if (owner.canvas?.style) owner.canvas.style.touchAction = items.some(item => item.type === 'seek-bar') ? 'none' : '';
         const ids = new Set(items.map(item => item.id));
         if (owner.seekGesture && (!ids.has(owner.seekGesture.id) || !playback.seekEnabled)) this.cancelSeekPointer(owner);
@@ -627,7 +639,7 @@ export class VisualizerView {
             if (!ids.has(id)) { button.remove(); owner.playbackButtons.delete(id); }
         }
         for (const item of items) {
-            const range = item.type === 'seek-bar';
+            const capo = item.type === 'capo', range = capo || item.type === 'seek-bar';
             let button = owner.playbackButtons.get(item.id);
             if (!button) {
                 button = owner.playbackControls.ownerDocument.createElement(range ? 'input' : 'button');
@@ -642,12 +654,19 @@ export class VisualizerView {
                 if (range) {
                     button.min = '0'; button.step = '1';
                     button.addEventListener('keydown', event => event.stopPropagation());
-                    button.addEventListener('change', () => void this.seekPlayback(Number(button.value) / Number(button.max)));
+                    button.addEventListener('change', () => {
+                        if (capo) this.setCapo(item.id, Number(button.value));
+                        else void this.seekPlayback(Number(button.value) / Number(button.max));
+                    });
                 }
                 owner.playbackButtons.set(item.id, button);
             }
             const action = item.params.action;
-            if (range) {
+            if (capo) {
+                button.setAttribute('aria-label', item.params.label || this.t('visualizer.type.capo', 'Capo'));
+                button.max = String(MAX_CAPO);
+                button.value = String(item.params.position);
+            } else if (range) {
                 button.setAttribute('aria-label', this.t('visualizer.type.seek-bar', 'Seek Bar'));
                 button.max = String(playback.duration || 1);
                 button.value = String(playback.position);

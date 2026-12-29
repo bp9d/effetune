@@ -1,7 +1,7 @@
 import { TelemetryFrameType } from '../audio/telemetry-hub.js';
 import { isWasmDspEnabled } from '../audio/dsp-rollout.js';
 import { TYPES_3D, baseType } from './visualizer-3d-types.js';
-import { guitarAnalysis, normalizeParams, NOTE_TEXT_TYPES } from './visualizer-model.js';
+import { guitarAnalysis, layoutCapo, normalizeParams, NOTE_TEXT_TYPES, withCapo } from './visualizer-model.js';
 import { MIDI_VISUALIZER_TYPES, MidiVisualizerAdapter, hasMidiPerformance } from './visualizer-midi.js';
 import { getMidiEventList } from '../midi/event-list.js';
 import { midiBeatAt } from '../midi/smf-timeline.js';
@@ -175,6 +175,7 @@ export class VisualizerSources {
         this.midiItems.clear();
         const wanted = new Map();
         const itemKeys = new Map();
+        const capo = layoutCapo(layout);
         for (const item of layout?.items || []) {
             if (item?.type === 'midi') {
                 if (this.midiMode) this.midiItems.set(item.id, item);
@@ -191,7 +192,7 @@ export class VisualizerSources {
                 if (!midiStaff && type !== 'rhythm-analyzer') continue;
             }
             const channel = item.channel ?? null;
-            const input = analysisParams(item);
+            const input = analysisParams(withCapo(item, capo));
             const { params, gainDb } = analysisSettings(type, input);
             if (midiStaff && !params.ck) continue;
             const key = sourceKey(type, channel, params, gainDb);

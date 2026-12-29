@@ -149,7 +149,7 @@ test('Edge Fade composites every item including analyzer underlays, axes, labels
     try {
         const page = await browser.newPage();
         for (const file of ['visualizer-model', 'visualizer-effects', 'visualizer-text', 'visualizer-counter',
-            'visualizer-playback-control', 'visualizer-seek-bar', 'visualizer-midi-mixer', 'visualizer-midi-event-list', 'visualizer-renderer']) {
+            'visualizer-playback-control', 'visualizer-seek-bar', 'visualizer-capo', 'visualizer-midi-mixer', 'visualizer-midi-event-list', 'visualizer-renderer']) {
             await page.addScriptTag({ content: moduleScript(`../../js/visualizer/${file}.js`) });
         }
         await page.addScriptTag({ content: `{${moduleScript('../../js/visualizer/visualizer-lyrics.js')}; window.lyricsFrame = lyricsFrame; window.lyricsOpacity = lyricsOpacity; window.drawLyrics = drawLyrics;}` });

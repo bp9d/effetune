@@ -3,7 +3,7 @@ import { ASPECTS, MOD_SOURCES, ITEM_TYPES, VISUAL_TYPES, TEXT_STYLE_TYPES, GRADI
 import { GRADIENT_PRESETS } from './visualizer-palette-presets.js';
 import { normalizeView } from './visualizer-3d-math.js';
 import { TYPES_3D, VIEW_BUTTONS, VIEW_PARAMS, baseType, naturalView, paramsOf } from './visualizer-3d-types.js';
-import { PLAYBACK_ACTIONS, PLAYBACK_APPEARANCES, SEEK_APPEARANCES, NOTE_TEXT_TYPES } from './visualizer-model.js';
+import { PLAYBACK_ACTIONS, PLAYBACK_APPEARANCES, SEEK_APPEARANCES, NOTE_TEXT_TYPES, MAX_CAPO, layoutCapo } from './visualizer-model.js';
 import { copyTextToClipboard } from '../utils/clipboard-utils.js';
 import { clampMenuToViewport } from '../ui/library/library-view-shared.js';
 import { bindNumberInput, updateRangeFill } from '../ui/range-fill.js';
@@ -757,6 +757,7 @@ export class VisualizerEditor {
         if ((VISUAL_TYPES.includes(item.type) && !NOTE_TEXT_TYPES.includes(item.type)) || item.type === 'lyrics' || item.type === 'counter') this.parameters(properties, item);
         if (item.type === 'playback-control') this.playbackParameters(properties, item);
         if (item.type === 'seek-bar') this.seekParameters(properties, item);
+        if (item.type === 'capo') this.capoParameters(properties, item);
         if (item.type === 'video') this.videoStyle(properties, item.style);
         if (PICTURE_TYPES.includes(item.type)) this.field(properties, this.t('visualizer.style.rounded', 'Rounded corners'), 'checkbox',
             item.style.rounded, value => { item.style.rounded = value; this.changed(); });
@@ -773,6 +774,14 @@ export class VisualizerEditor {
         // Every item is already written; keep the bulk edit from copying the first item's changes over them.
         this.takeBaseline();
         this.changed(true);
+    }
+
+    capoParameters(parent, item) {
+        const params = item.params;
+        const set = key => value => { params[key] = value; this.changed(); };
+        this.field(parent, this.t('visualizer.param.cp', 'Capo'), 'range', params.position, set('position'), { min: 0, max: MAX_CAPO, step: 1 });
+        this.field(parent, this.t('visualizer.playback.label', 'Custom label'), 'text', params.label, set('label'), { maxLength: 80 });
+        this.field(parent, this.t('visualizer.capo.showButtons', 'Show − / + buttons'), 'checkbox', params.showButtons, set('showButtons'));
     }
 
     seekParameters(parent, item) {
@@ -1277,7 +1286,10 @@ export class VisualizerEditor {
                 this.changed(true);
             });
             rangePair([['fm', 'Lowest Fret', 0, 24], ['fx', 'Highest Fret', 0, 24]]);
-            range('cp', 'Capo', 0, 12, 1, '', 1, value => value ? String(value) : this.t('visualizer.value.none', 'None'));
+            const capo = layoutCapo(this.view.layout);
+            if (capo === null) range('cp', 'Capo', 0, MAX_CAPO, 1, '', 1, value => value ? String(value) : this.t('visualizer.value.none', 'None'));
+            else this.field(parent, `${this.t('visualizer.param.cp', 'Capo')} (${this.t('visualizer.value.capoItem', 'Set by Capo item')})`,
+                'range', capo, () => {}, { min: 0, max: MAX_CAPO, step: 1, disabled: true });
             select('pm', 'Positions', [['all', this.t('visualizer.guitar.all', 'All Positions')],
                 ['shape', this.t('visualizer.guitar.shape', 'One Shape')],
                 ['shape-dim', this.t('visualizer.guitar.shape-dim', 'One Shape + Alternatives')],

@@ -18,8 +18,9 @@ export const META_TYPES = ['artwork', 'video', ...META_TEXT_TYPES];
 // Picture items show the playing track's artwork or video frames and have no palette.
 export const PICTURE_TYPES = ['artwork', 'video'];
 export const VIDEO_FITS = ['contain', 'cover', 'stretch'];
-export const TEXT_STYLE_TYPES = [...META_TEXT_TYPES, ...NOTE_TEXT_TYPES, 'text', 'lyrics', 'counter', 'rhythm-analyzer', 'playback-control'];
-export const ITEM_TYPES = [...VISUAL_TYPES, ...META_TYPES, 'text', 'lyrics', 'counter', 'shape', 'playback-control', 'seek-bar'];
+export const TEXT_STYLE_TYPES = [...META_TEXT_TYPES, ...NOTE_TEXT_TYPES, 'text', 'lyrics', 'counter', 'rhythm-analyzer', 'playback-control', 'capo'];
+export const ITEM_TYPES = [...VISUAL_TYPES, ...META_TYPES, 'text', 'lyrics', 'counter', 'shape', 'playback-control', 'seek-bar', 'capo'];
+export const MAX_CAPO = 12;
 export const SEEK_APPEARANCES = Object.freeze({
     slim: { thickness: 3, showThumb: false },
     classic: { thickness: 6, showThumb: true, thumbSize: 16 },
@@ -310,7 +311,7 @@ function normalizeStyle(type, input) {
         fontFamily: choice(style.fontFamily, (type === 'counter' ? COUNTER_FONT_FAMILIES : FONT_FAMILIES).map(([family]) => family), type === 'counter' ? 'monospace' : 'sans-serif'),
         bold: style.bold === true,
         italic: style.italic === true,
-        align: choice(style.align, ['left', 'center', 'right'], ['rhythm-analyzer', 'lyrics', 'counter', 'playback-control'].includes(type) ? 'center' : 'left'),
+        align: choice(style.align, ['left', 'center', 'right'], ['rhythm-analyzer', 'lyrics', 'counter', 'playback-control', 'capo'].includes(type) ? 'center' : 'left'),
         ...(type === 'rhythm-analyzer' ? { outlineWidth: 2,
             ...Object.fromEntries(Object.entries(RHYTHM_BEAT_STYLE_RULES).map(([key, rule]) => [key, rule(style[key])])) } : {}),
         ...Object.fromEntries(Object.entries(TEXT_DECORATION_RULES)
@@ -361,6 +362,14 @@ export function normalizeParams(type, input) {
             thumbShape: choice(params.thumbShape, ['circle', 'square', 'diamond', 'bar'], 'circle'),
             thumbBorderWidth: Math.round(number(params.thumbBorderWidth, 0, 0, 8) * 2) / 2,
             thumbBorderColor: color(params.thumbBorderColor, '#182331') // theme-allow: Editable seek thumb border.
+        };
+    }
+    if (type === 'capo') {
+        const params = isRecord(input) ? input : {};
+        return {
+            position: Math.round(number(params.position, 0, 0, MAX_CAPO)),
+            label: typeof params.label === 'string' ? params.label.replace(/[\r\n\t]/g, ' ').slice(0, 80) : '',
+            showButtons: params.showButtons !== false
         };
     }
     if (type === 'playback-control') {
@@ -569,7 +578,7 @@ export function normalizeParams(type, input) {
             preferMidi: params.preferMidi !== false,
             tn: tuning.map(open => Math.round(number(open, 40, 21, 108))),
             fm, fx: Math.max(fm, Math.round(number(params.fx, 12, 0, 24))),
-            cp: Math.round(number(params.cp, 0, 0, 12)),
+            cp: Math.round(number(params.cp, 0, 0, MAX_CAPO)),
             // Positions can follow individual pitches or voice the detected chord.
             pm: choice(params.pm, ['all', 'shape', 'shape-dim', 'chord'], 'all'),
             lb: choice(params.lb, ['none', 'sharp', 'flat', 'detected', 'interval'], 'sharp'),
@@ -697,10 +706,18 @@ export function createItem(type, id = globalThis.crypto?.randomUUID?.() || `item
     return {
         id, type, rect: type === 'playback-control' ? { x: .45, y: .75, w: .1, h: .14 }
             : NOTE_TEXT_TYPES.includes(type) ? { x: .1, y: .1, w: .4, h: .12 }
+            : type === 'capo' ? { x: .1, y: .1, w: .25, h: .1 }
             : type === 'seek-bar' ? { x: .2, y: .9, w: .6, h: .06 } : { x: 0.1, y: 0.1, w: 0.8, h: 0.8 }, channel: null,
         flipX: false, flipY: false, palette: itemPalette(type), params: normalizeParams(type), style: normalizeStyle(type), effects: []
     };
 }
+
+// The frontmost Capo item sets the capo for the whole layout; null leaves each Guitar its own.
+export const layoutCapo = layout => layout?.items?.findLast(item => item.type === 'capo')?.params.position ?? null;
+
+// The stored Guitar setting stays intact, so it returns when the Capo item is removed.
+export const withCapo = (item, capo) => item.type === 'guitar' && capo !== null && item.params.cp !== capo
+    ? { ...item, params: { ...item.params, cp: capo } } : item;
 
 export function createDefaultLayout() {
     return {
